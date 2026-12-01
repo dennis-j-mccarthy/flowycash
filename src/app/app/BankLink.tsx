@@ -189,6 +189,8 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
                   const all = [...saved].sort((a, b) => b.date.localeCompare(a.date));
                   const rows = all.slice(0, 40);
                   const more = all.length - rows.length;
+                  const out = all.filter((r) => r.type !== "income").reduce((t, r) => t + r.amount, 0);
+                  const inn = all.filter((r) => r.type === "income").reduce((t, r) => t + r.amount, 0);
                   if (!rows.length) return null;
                   return (
                     <div style={{ marginTop: 10, border: "1px solid #fde68a", background: "#fffbeb", borderRadius: 12, padding: "10px 12px" }}>
@@ -196,6 +198,7 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
                         <div style={{ fontSize: 12.5, fontWeight: 700, color: "#92400e" }}>Posted at the bank, not on your calendar{all.length > 1 ? ` (${all.length})` : ""}</div>
                         {saved.length > 0 && <button onClick={async () => { await api("/api/plaid/item", { method: "PUT", body: JSON.stringify({ itemId: it.itemId, clearUnknown: true }) }); setLiveUnknown((p) => ({ ...p, [it.itemId]: [] })); await refresh(); }} style={{ border: "none", background: "none", color: "#92400e", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Clear list</button>}
                       </div>
+                      <div style={{ fontSize: 12.5, color: "#92400e", marginTop: 2 }}><strong>{fmt(out)}</strong> out{inn > 0 && <>, <strong>{fmt(inn)}</strong> in</>} that the calendar did not see coming.</div>
                       <div style={{ fontSize: 11.5, color: "#a16207", margin: "2px 0 8px", lineHeight: 1.4 }}>Already counted in today&rsquo;s balance, so nothing is wrong. Add the ones you want on the calendar: once puts it on the day it posted, monthly repeats it from that day.</div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                         {rows.map((r) => {
