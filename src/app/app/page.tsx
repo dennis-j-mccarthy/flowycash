@@ -591,8 +591,13 @@ export default function BudgetForecast() {
         if (m === 11) { y++; m = 0; } else { m++; }
       }
     }
-    const carryOver = Math.round(bal * 100) / 100;
-    const result: { date: string; day: number; transactions: DisplayTransaction[]; balance: number; hasReset: boolean }[] = [];
+    // The carry-in badge on the 1st. If that day has a balance reset (a bank
+    // read or a manual reset), the known starting figure is the reset, not
+    // the forecast of how last month ended.
+    const firstKey = dkey(cY, cM, 1);
+    const carryIsReset = resets[firstKey] !== undefined;
+    const carryOver = Math.round((carryIsReset ? resets[firstKey] : bal) * 100) / 100;
+    const result: { date: string; day: number; transactions: DisplayTransaction[]; balance: number; hasReset: boolean; resetAmount?: number }[] = [];
     for (let d = 1; d <= days; d++) {
       const key = dkey(cY, cM, d);
       if (resets[key] !== undefined) bal = resets[key];
@@ -600,12 +605,12 @@ export default function BudgetForecast() {
       dayTxs.forEach((tx) => {
         bal += (tx.type === "income" ? 1 : -1) * Math.abs(tx.amount);
       });
-      result.push({ date: key, day: d, transactions: dayTxs, balance: Math.round(bal * 100) / 100, hasReset: resets[key] !== undefined });
+      result.push({ date: key, day: d, transactions: dayTxs, balance: Math.round(bal * 100) / 100, hasReset: resets[key] !== undefined, resetAmount: resets[key] });
     }
-    return { result, carryOver };
+    return { result, carryOver, carryIsReset };
   }, [state, cY, cM, rStart, rEnd]);
 
-  const { result: data, carryOver } = loaded ? dailyData() : { result: [], carryOver: 0 };
+  const { result: data, carryOver, carryIsReset } = loaded ? dailyData() : { result: [], carryOver: 0, carryIsReset: false };
   const dayMap: Record<string, (typeof data)[number]> = {};
   data.forEach((d) => (dayMap[d.date] = d));
 
@@ -2246,7 +2251,7 @@ export default function BudgetForecast() {
                 </div>
                 <button onClick={() => setZoomDay(null)} className="bf-btn" style={{ border: "none", background: "rgba(255,255,255,0.15)", color: "#fff", fontSize: 18, width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>×</button>
                 <div style={{ textAlign: "right" }}>
-                  {dd?.hasReset && <div style={{ fontSize: 9, fontWeight: 700, background: "rgba(255,255,255,0.2)", color: "#fff", padding: "2px 8px", borderRadius: 4, marginBottom: 4 }}>RESET</div>}
+                  {dd?.hasReset && <div title="Balance reset this day" style={{ fontSize: 9, fontWeight: 700, background: "rgba(255,255,255,0.2)", color: "#fff", padding: "2px 8px", borderRadius: 4, marginBottom: 4 }}>RESET {dd.resetAmount != null ? fmt(dd.resetAmount) : ""}</div>}
                   <div style={{ fontSize: 24, fontWeight: 800, color: dd && dd.balance < 0 ? "#fca5a5" : "#a7f3d0", fontVariantNumeric: "tabular-nums" }}>{dd ? fmt(dd.balance) : "$0"}</div>
                 </div>
               </div>
@@ -2862,7 +2867,7 @@ export default function BudgetForecast() {
                         <div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, textTransform: "uppercase" }}>{dn}</div>
                         <div style={{ fontSize: 22, fontWeight: 700, color: isToday ? th.accent : "#1e293b" }}>{day}</div>
                       </div>
-                      {dd?.hasReset && <span style={{ fontSize: 9, fontWeight: 700, background: C.blueDark, color: "#fff", padding: "2px 6px", borderRadius: 4 }}>RST</span>}
+                      {dd?.hasReset && <span title="Balance reset this day" style={{ fontSize: 9, fontWeight: 700, background: C.blueDark, color: "#fff", padding: "2px 6px", borderRadius: 4, fontVariantNumeric: "tabular-nums" }}>RST {dd.resetAmount != null ? fmt(dd.resetAmount) : ""}</span>}
                     </div>
                     <div style={{ flex: 1, padding: "6px 10px" }}>
                       {visibleTx(dd?.transactions || []).map((tx, ti) => (
@@ -2956,7 +2961,7 @@ export default function BudgetForecast() {
                         </div>
                       </div>
                       {day === 1 && carryOver !== 0 && (
-                        <div style={{ fontSize: 10, fontWeight: 600, padding: "2px 6px", marginBottom: 2, borderRadius: 4, background: th.totalBg, border: `1px solid ${th.totalBorder}`, color: carryOver < 0 ? C.redDark : C.greenDark, fontVariantNumeric: "tabular-nums", display: "inline-flex", alignItems: "center", gap: 3 }}>
+                        <div title={carryIsReset ? "Starting balance on the 1st, from the reset that day" : "Forecast of where last month ended"} style={{ fontSize: 10, fontWeight: 600, padding: "2px 6px", marginBottom: 2, borderRadius: 4, background: th.totalBg, border: `1px solid ${th.totalBorder}`, color: carryOver < 0 ? C.redDark : C.greenDark, fontVariantNumeric: "tabular-nums", display: "inline-flex", alignItems: "center", gap: 3 }}>
                           <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                           {fmt(carryOver)}
                         </div>
@@ -2990,7 +2995,7 @@ export default function BudgetForecast() {
                       <div style={{ display: "flex", alignItems: "center", gap: 3, marginRight: "auto" }}>
                         {dd && (() => { const hasLoan = dd.transactions.some((t) => t.name.toLowerCase() === "beth loan"); const hasRepay = dd.transactions.some((t) => t.name.toLowerCase() === "beth repayment"); if (!hasLoan && !hasRepay) return null; return <>{hasLoan && <svg width="14" height="14" viewBox="0 0 24 24" fill={C.greenDark} stroke={C.greenDark} strokeWidth="1" style={{ flexShrink: 0 }}><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>}{hasRepay && <svg width="14" height="14" viewBox="0 0 24 24" fill={C.redDark} stroke={C.redDark} strokeWidth="1" style={{ flexShrink: 0 }}><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>}</>; })()}
                         {dd && dd.balance < 0 && <span onClick={(e) => { e.stopPropagation(); setAdviceDay(key); }} style={{ cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center" }} title="Get advice"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></span>}
-                        {dd?.hasReset && <span style={{ fontSize: 7, fontWeight: 700, background: C.blueDark, color: "#fff", padding: "1px 4px", borderRadius: 3, letterSpacing: "0.04em" }}>RST</span>}
+                        {dd?.hasReset && <span title="Balance reset this day" style={{ fontSize: 8, fontWeight: 700, background: C.blueDark, color: "#fff", padding: "1px 4px", borderRadius: 3, letterSpacing: "0.02em", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>RST {dd.resetAmount != null ? fmt(dd.resetAmount) : ""}</span>}
                       </div>
                       {dd && dd.balance < 0 && <span style={{ fontSize: 16 }}>😢</span>}
                       {dd && <span style={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em", color: dd.balance < 0 ? C.redDark : C.greenDark }}>{fmtShort(dd.balance)}</span>}
@@ -3057,7 +3062,7 @@ export default function BudgetForecast() {
                     <span style={{ fontSize: 13, fontWeight: dd.date === todayKey ? 700 : 500, color: dd.date === todayKey ? C.blueDark : dd.balance < 0 ? C.redDark : "#1e293b", letterSpacing: "-0.01em" }}>
                       {DAY_NAMES[new Date(cY, cM, dd.day).getDay()].slice(0, 3)} {dd.day}
                     </span>
-                    {dd.hasReset && <span style={{ fontSize: 8, fontWeight: 700, background: C.blueDark, color: "#fff", padding: "2px 5px", borderRadius: 4 }}>RST</span>}
+                    {dd.hasReset && <span title="Balance reset this day" style={{ fontSize: 8, fontWeight: 700, background: C.blueDark, color: "#fff", padding: "2px 5px", borderRadius: 4, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>RST {dd.resetAmount != null ? fmt(dd.resetAmount) : ""}</span>}
                     {!isOpen && visibleTx(dd.transactions).length > 0 && <span style={{ fontSize: 11, color: "#94a3b8" }}>{visibleTx(dd.transactions).length} item{visibleTx(dd.transactions).length > 1 ? "s" : ""}</span>}
                     {visibleTx(dd.transactions).length === 0 && <span style={{ fontSize: 12, color: "#94a3b8" }}>—</span>}
                   </div>
