@@ -375,6 +375,13 @@ export default function BudgetForecast() {
   const [showPlaidDemo, setShowPlaidDemo] = useState(false);
   const [showCatchUp, setShowCatchUp] = useState(false);
   const [showBankLink, setShowBankLink] = useState(false);
+  // /plaid/oauth sends the user back to /app?bank=1 so the account picker opens.
+  useEffect(() => {
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.get("bank") === "1") { setShowBankLink(true); u.searchParams.delete("bank"); window.history.replaceState({}, "", u.pathname + (u.search || "")); }
+    } catch {}
+  }, []);
   const [plaidItems, setPlaidItems] = useState<PlaidItemInfo[]>([]);
   const refreshPlaid = useCallback(async () => {
     if (demo || !isSignedIn) { setPlaidItems([]); return; }

@@ -44,12 +44,27 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
     setConfigured(r.configured !== false);
   }, [api]);
   useEffect(() => { refresh(); }, [refresh]);
+  // Coming back from an OAuth bank: /plaid/oauth already exchanged the token
+  // and left the account list for us to show the picker.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("flowycash-plaid-pick");
+      if (!raw) return;
+      sessionStorage.removeItem("flowycash-plaid-pick");
+      const p = JSON.parse(raw) as { itemId: string; institutionName: string; accounts: Acct[]; account: Acct | null };
+      setPick({ itemId: p.itemId, institutionName: p.institutionName, accounts: p.accounts, chosen: p.account?.id || (p.accounts.length === 1 ? p.accounts[0].id : null) });
+      onChanged?.();
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function startLink(itemId?: string) {
     setErr(""); setBusy("token");
     try {
       const r = await api("/api/plaid/link-token", { method: "POST", body: JSON.stringify(itemId ? { itemId } : {}) });
       if (r.error) throw new Error(String(r.error));
+      // OAuth banks bounce through /plaid/oauth, which needs this same token.
+      try { localStorage.setItem("flowycash-plaid-link-token", String(r.link_token)); } catch {}
       setLinkToken(String(r.link_token));
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(""); }
@@ -68,9 +83,9 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
         await refresh();
         onChanged?.();
       } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-      finally { setBusy(""); setLinkToken(null); }
+      finally { setBusy(""); setLinkToken(null); try { localStorage.removeItem("flowycash-plaid-link-token"); } catch {} }
     },
-    onExit: () => { setLinkToken(null); },
+    onExit: () => { setLinkToken(null); try { localStorage.removeItem("flowycash-plaid-link-token"); } catch {} },
   });
   useEffect(() => { if (linkToken && ready) open(); }, [linkToken, ready, open]);
 
