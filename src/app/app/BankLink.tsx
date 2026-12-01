@@ -13,7 +13,7 @@ export interface PlaidItemInfo {
   lastSyncedAt: string | null; lastBalance: number | null;
   unknown?: { date: string; name: string; amount: number; type: "income" | "expense" }[];
 }
-interface Acct { id: string; name: string; mask: string; balance: number; type: string }
+interface Acct { id: string; name: string; mask: string; balance: number; type: string; posted?: number | null }
 
 interface Theme { headerBg: string; accent: string; totalBg: string }
 interface Props {
@@ -107,7 +107,7 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
       const r = await api(`/api/plaid/sync${apply ? "?apply=1" : ""}`, { method: "POST" });
       if (r.error) throw new Error(String(r.error));
       const results = (r.results as { itemId: string; account: Acct | null; transactions: unknown[]; unknown: { date: string; name: string; amount: number; type: "income" | "expense" }[]; applied: { moved: number } | null; error?: string }[]) || [];
-      const lines = results.map((x) => x.error ? `Error: ${x.error}` : x.account ? `${x.account.name} …${x.account.mask}: ${fmt(x.account.balance)}, ${x.transactions.length} new posted transaction${x.transactions.length === 1 ? "" : "s"}${x.unknown?.length ? `, ${x.unknown.length} not on your calendar` : ""}${x.applied ? `. Reset saved for today, ${x.applied.moved} moved.` : "."}` : "No tracked account yet. Pick one below.");
+      const lines = results.map((x) => x.error ? `Error: ${x.error}` : x.account ? `${x.account.name} …${x.account.mask}: ${fmt(x.account.balance)} available${x.account.posted != null && Math.round(x.account.posted * 100) !== Math.round(x.account.balance * 100) ? ` (${fmt(x.account.posted)} posted, the rest is pending)` : ""}, ${x.transactions.length} new posted transaction${x.transactions.length === 1 ? "" : "s"}${x.unknown?.length ? `, ${x.unknown.length} not on your calendar` : ""}${x.applied ? `. Reset saved for today, ${x.applied.moved} moved.` : "."}` : "No tracked account yet. Pick one below.");
       setSyncMsg(lines.join(" "));
       setLiveUnknown(Object.fromEntries(results.map((x) => [x.itemId, x.unknown || []])));
       if (apply) { await reload(); onChanged?.(); }
@@ -180,7 +180,7 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
                   <span style={{ fontSize: 12, fontWeight: 700, color: it.status === "ok" ? "#047857" : "#b91c1c" }}>{it.status === "ok" ? "Connected" : it.status === "login_required" ? "Needs sign-in" : "Error"}</span>
                 </div>
                 <div style={{ fontSize: 13, color: "#475569", marginTop: 4, lineHeight: 1.5 }}>
-                  {it.trackedAccountId ? <>Tracking <strong>{it.trackedName}{it.trackedMask ? ` …${it.trackedMask}` : ""}</strong>{it.lastBalance != null && <>, last read <strong>{fmt(it.lastBalance)}</strong></>}{it.lastSyncedAt && <> on {new Date(it.lastSyncedAt).toLocaleString()}</>}.</> : <>No account chosen yet.</>}
+                  {it.trackedAccountId ? <>Tracking <strong>{it.trackedName}{it.trackedMask ? ` …${it.trackedMask}` : ""}</strong>{it.lastBalance != null && <>, last read <strong>{fmt(it.lastBalance)}</strong> available</>}{it.lastSyncedAt && <> on {new Date(it.lastSyncedAt).toLocaleString()}</>}.</> : <>No account chosen yet.</>}
                   {it.lastError && it.status !== "ok" && <div style={{ color: "#b91c1c", fontSize: 12 }}>{it.lastError}</div>}
                 </div>
                 {(() => {

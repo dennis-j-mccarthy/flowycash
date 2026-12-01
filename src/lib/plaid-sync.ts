@@ -12,7 +12,7 @@ import { addDays, lastResetDate } from "@/lib/catchup";
 export interface SyncResult {
   itemId: string;
   institutionName: string;
-  account: { id: string; name: string; mask: string; balance: number } | null;
+  account: { id: string; name: string; mask: string; balance: number; posted: number | null } | null;
   accounts: { id: string; name: string; mask: string; balance: number; type: string }[];
   transactions: BankTransaction[];
   unknown: UnknownRow[]; // posted at the bank, nothing on the calendar matches (already in the balance)
@@ -52,7 +52,12 @@ export async function syncItem(item: Item, opts: { apply: boolean }): Promise<Sy
       id: a.account_id,
       name: a.official_name || a.name,
       mask: a.mask || "",
-      balance: Number(a.balances.current ?? a.balances.available ?? 0),
+      // "available" is what the bank will honour right now: posted minus
+      // pending charges and holds. "current" is only what has posted, which
+      // reads like yesterday's balance. Prefer available for spending
+      // accounts; credit cards only report current.
+      balance: Number((String(a.type) === "depository" ? (a.balances.available ?? a.balances.current) : (a.balances.current ?? a.balances.available)) ?? 0),
+      posted: a.balances.current == null ? null : Number(a.balances.current),
       available: a.balances.available,
       type: String(a.type),
       subtype: String(a.subtype || ""),
@@ -66,7 +71,7 @@ export async function syncItem(item: Item, opts: { apply: boolean }): Promise<Sy
       const checking = accounts.filter((a) => a.type === "depository" && a.subtype === "checking");
       if (checking.length === 1) tracked = checking[0];
     }
-    if (tracked) base.account = { id: tracked.id, name: tracked.name, mask: tracked.mask, balance: tracked.balance };
+    if (tracked) base.account = { id: tracked.id, name: tracked.name, mask: tracked.mask, balance: tracked.balance, posted: tracked.posted };
 
     // Transactions since the last cursor. Only posted rows; pending ones are
     // not in the balance yet and would double count.
