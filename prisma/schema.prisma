@@ -288,6 +288,7 @@ model PlaidItem {
   lastSyncedAt     DateTime?
   lastBalance      Float?
   lastUnknown      String    @default("[]") // JSON: posted bank rows with no calendar match, last 30 days
+  dismissed        String    @default("[]") // JSON: "date|name|amount" keys the user added or dropped; never shown again
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { loadState } from "@/lib/load-state";
 import { reconcile, type BankTransaction } from "@/lib/reconcile";
 import { decryptToken, plaid, todayKey } from "@/lib/plaid";
+import { addDays, lastResetDate } from "@/lib/catchup";
 
 // One sync of one linked bank login: read the tracked account's balance,
 // pull transactions posted since the last cursor, and (when apply is true)
@@ -21,15 +22,22 @@ export interface SyncResult {
 
 export interface UnknownRow { date: string; name: string; amount: number; type: "income" | "expense" }
 
-function mergeUnknown(prev: string, add: UnknownRow[]): UnknownRow[] {
-  let list: UnknownRow[] = [];
-  try { list = JSON.parse(prev || "[]"); } catch { list = []; }
-  const key = (r: UnknownRow) => `${r.date}|${r.name}|${r.amount}`;
-  const seen = new Set(list.map(key));
-  add.forEach((r) => { if (!seen.has(key(r))) { list.push(r); seen.add(key(r)); } });
-  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 30);
-  const minDate = cutoff.toISOString().slice(0, 10);
-  return list.filter((r) => r.date >= minDate).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 50);
+export const unknownKey = (r: { date: string; name: string; amount: number }) => `${r.date}|${r.name}|${r.amount}`;
+
+function parseList<T>(s: string | null | undefined): T[] {
+  try { const v = JSON.parse(s || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+// Rows the user already added or dropped stay gone, even when the same
+// transactions come back from the bank on the next pull.
+function mergeUnknown(prev: string, add: UnknownRow[], dismissed: Set<string>, minDate: string): UnknownRow[] {
+  const list = parseList<UnknownRow>(prev);
+  const seen = new Set(list.map(unknownKey));
+  add.forEach((r) => { const k = unknownKey(r); if (!seen.has(k)) { list.push(r); seen.add(k); } });
+  return list
+    .filter((r) => r.date >= minDate && !dismissed.has(unknownKey(r)))
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 200);
 }
 
 type Item = Awaited<ReturnType<typeof prisma.plaidItem.findFirstOrThrow>>;
@@ -86,15 +94,34 @@ export async function syncItem(item: Item, opts: { apply: boolean }): Promise<Sy
     // Match the new posted rows against the calendar whenever there is a
     // tracked account, so the panel can show what the bank has that the
     // calendar does not. Writes happen only under apply.
+    // Only the recent window matters: anything before the last balance reset
+    // (and never more than 14 days back) is already baked into a balance the
+    // user accepted. On a first link this keeps 90 days of history from
+    // landing in the panel as 800 "unknown" rows.
     let matched: ReturnType<typeof reconcile> | null = null;
+    const today = todayKey();
+    const dismissed = new Set(parseList<string>(item.dismissed));
+    let since = addDays(today, -14);
     if (tracked && added.length) {
       const state = await loadState(item.userId);
-      matched = reconcile({ accounts: [{ name: tracked.name, last4: tracked.mask, balance: tracked.balance }], transactions: added }, state);
-      base.unknown = matched.unaccounted.map((u) => ({ date: u.date, name: u.name, amount: u.amount, type: u.type === "income" ? "income" : "expense" }));
+      const lastReset = lastResetDate(state);
+      if (lastReset && lastReset < today && lastReset > since) since = lastReset;
+      const recent = added.filter((t) => t.date >= since);
+      base.transactions = recent;
+      if (recent.length) {
+        matched = reconcile({ accounts: [{ name: tracked.name, last4: tracked.mask, balance: tracked.balance }], transactions: recent }, state);
+        base.unknown = matched.unaccounted
+          .map((u) => ({ date: u.date, name: u.name, amount: u.amount, type: (u.type === "income" ? "income" : "expense") as "income" | "expense" }))
+          .filter((u) => !dismissed.has(unknownKey(u)));
+      }
     }
+    // Remember the list on every pull, read-only or not, so the panel is
+    // stable and a dismissed row does not reappear on the next Check balance.
+    const mergedUnknown = mergeUnknown(item.lastUnknown, base.unknown, dismissed, since);
+    update.lastUnknown = JSON.stringify(mergedUnknown);
+    base.unknown = mergedUnknown;
 
     if (opts.apply && tracked) {
-      const today = todayKey();
       await prisma.balanceReset.upsert({
         where: { userId_date: { userId: item.userId, date: today } },
         update: { amount: tracked.balance },
@@ -112,7 +139,6 @@ export async function syncItem(item: Item, opts: { apply: boolean }): Promise<Sy
         }
       }
       update.cursor = cursor; // consume the cursor only once the rows have been acted on
-      update.lastUnknown = JSON.stringify(mergeUnknown(item.lastUnknown, base.unknown));
       base.applied = { reset: true, moved };
     }
     await prisma.plaidItem.update({ where: { id: item.id }, data: update });

@@ -185,15 +185,15 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
                 </div>
                 {(() => {
                   const saved = it.unknown || [];
-                  const live = liveUnknown[it.itemId] || [];
                   const key = (r: { date: string; name: string; amount: number }) => `${r.date}|${r.name}|${r.amount}`;
-                  const seen = new Set<string>();
-                  const rows = [...live, ...saved].filter((r) => { const k = key(r); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 25);
+                  const all = [...saved].sort((a, b) => b.date.localeCompare(a.date));
+                  const rows = all.slice(0, 40);
+                  const more = all.length - rows.length;
                   if (!rows.length) return null;
                   return (
                     <div style={{ marginTop: 10, border: "1px solid #fde68a", background: "#fffbeb", borderRadius: 12, padding: "10px 12px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                        <div style={{ fontSize: 12.5, fontWeight: 700, color: "#92400e" }}>Posted at the bank, not on your calendar</div>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: "#92400e" }}>Posted at the bank, not on your calendar{all.length > 1 ? ` (${all.length})` : ""}</div>
                         {saved.length > 0 && <button onClick={async () => { await api("/api/plaid/item", { method: "PUT", body: JSON.stringify({ itemId: it.itemId, clearUnknown: true }) }); setLiveUnknown((p) => ({ ...p, [it.itemId]: [] })); await refresh(); }} style={{ border: "none", background: "none", color: "#92400e", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Clear list</button>}
                       </div>
                       <div style={{ fontSize: 11.5, color: "#a16207", margin: "2px 0 8px", lineHeight: 1.4 }}>Already counted in today&rsquo;s balance, so nothing is wrong. Add the ones you want on the calendar: once puts it on the day it posted, monthly repeats it from that day.</div>
@@ -214,6 +214,7 @@ export default function BankLink({ th, api, reload, onClose, onChanged, fmt }: P
                             </div>
                           );
                         })}
+                        {more > 0 && <div style={{ fontSize: 11.5, color: "#a16207", marginTop: 4 }}>and {more} more. Add or drop a few and they move up.</div>}
                       </div>
                     </div>
                   );
